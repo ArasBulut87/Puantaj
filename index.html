@@ -203,7 +203,7 @@
 
         .calendar-grid {
             display: grid;
-            grid-template-columns: repeat(7, 1fr);
+            grid-template-columns: repeat(7, minmax(0, 1fr));
             gap: 8px;
         }
 
@@ -216,6 +216,8 @@
 
         .calendar-day {
             min-height: 100px;
+            min-width: 0;
+            overflow: hidden;
             background-color: var(--bg-card);
             border-radius: 8px;
             padding: 8px;
@@ -232,6 +234,8 @@
         
         /* Status Badges */
         .status-badge {
+            width: 100%;
+            max-width: 100%;
             font-size: 0.72rem;
             padding: 4px 6px;
             border-radius: 4px;
@@ -392,9 +396,28 @@
                 font-size: 0.65rem;
             }
         }
+    
+        .auth-screen {position:fixed;inset:0;z-index:1000;background:var(--bg-primary);display:flex;align-items:center;justify-content:center;padding:20px;}
+        .auth-screen.hidden{display:none;}
+        .auth-card{width:min(420px,100%);background:var(--bg-secondary);border:1px solid var(--border-color);border-radius:16px;padding:30px;text-align:center;}
+        .auth-card i{font-size:2.5rem;color:var(--accent-color);margin-bottom:16px;}
+        .auth-card p{color:var(--text-secondary);margin:12px 0 22px;line-height:1.5;}
+        .user-area{display:flex;align-items:center;gap:10px;}
+        .user-info{max-width:210px;text-align:right;font-size:.78rem;color:var(--text-secondary);}
+        .cloud-status{display:block;margin-top:2px;font-size:.7rem;}
+        .leave-modal-box{margin-top:18px;padding-top:18px;border-top:1px solid var(--border-color);}
+        @media (max-width:600px){
+            .main-content{padding:10px}.calendar-container{padding:10px}.calendar-grid{gap:4px}
+            .calendar-day{min-height:72px;padding:5px;border-radius:6px}.calendar-day-head{font-size:.72rem;padding:6px 0}
+            .calendar-day .day-num{font-size:.75rem}.status-badge{font-size:.56rem;padding:3px 2px}
+            .calendar-header h2{font-size:1rem}.calendar-header .btn{padding:8px;font-size:0}.calendar-header .btn i{font-size:.9rem}
+            .header-bar{align-items:flex-start}.user-info{display:none}
+        }
+
     </style>
 </head>
 <body data-theme="dark">
+    <div class="auth-screen" id="auth-screen"><div class="auth-card"><i class="fa-solid fa-business-time"></i><h2>Puantaj Pro</h2><p>Puantaj kayıtlarını cihazlarınız arasında senkronize etmek için Google hesabınızla giriş yapın.</p><button class="btn" style="width:100%;justify-content:center;" onclick="App.loginWithGoogle()"><i class="fa-brands fa-google" style="font-size:1rem;margin:0;"></i>Google ile giriş yap</button><div id="auth-error" style="color:var(--color-sick);margin-top:14px;font-size:.8rem;"></div></div></div>
 
     <!-- SIDEBAR NAVIGATION -->
     <nav class="sidebar">
@@ -419,7 +442,7 @@
                 <a><i class="fa-solid fa-sliders"></i><span>Ayarlar</span></a>
             </li>
         </ul>
-        <div class="app-version" id="app-version-label">v1.0.0</div>
+        <div class="app-version" id="app-version-label">v1.1.0</div>
     </nav>
 
     <!-- MAIN CONTENT AREA -->
@@ -428,13 +451,13 @@
         <!-- HEADER -->
         <header class="header-bar">
             <div>
-                <h1 id="page-title">Gösterge Paneli</h1>
-                <p style="color: var(--text-secondary); font-size:0.9rem;">Personel Çalışma ve İzin Takibi</p>
+                <h1 id="page-title">Genel Durum</h1>
+                <p style="color: var(--text-secondary); font-size:0.9rem;">Çalışma, mesai ve izin özeti</p>
             </div>
-            <div style="display: flex; gap: 10px;">
-                <button class="btn btn-secondary" onclick="App.toggleTheme()">
-                    <i class="fa-solid fa-moon" id="theme-icon"></i>
-                </button>
+            <div class="user-area">
+                <div class="user-info"><span id="user-name">Oturum bekleniyor</span><span class="cloud-status" id="cloud-status">Bulut bağlantısı hazırlanıyor…</span></div>
+                <button class="btn btn-secondary" onclick="App.toggleTheme()" title="Tema"><i class="fa-solid fa-moon" id="theme-icon"></i></button>
+                <button class="btn btn-secondary" id="logout-btn" onclick="App.logout()" title="Çıkış" style="display:none;"><i class="fa-solid fa-right-from-bracket"></i></button>
             </div>
         </header>
 
@@ -595,17 +618,18 @@
                 <!-- Dynamic Time Rows inserted via JS -->
             </div>
 
-            <button class="btn btn-secondary" style="width: 100%; margin-top: 10px;" onclick="App.addTimeRow()">
-                <i class="fa-solid fa-plus"></i> Saat Ekle
-            </button>
-
+            <button class="btn btn-secondary" style="width: 100%; margin-top: 10px;" onclick="App.addTimeRow()"><i class="fa-solid fa-plus"></i> Saat Ekle</button>
+            <div class="leave-modal-box"><div class="form-group"><label>Bu gün için izin kaydı</label><select id="modal-leave-type"><option value="">İzin yok</option><option value="ANNUAL">Yıllık İzin</option><option value="EXCUSED">Mazeret İzni</option><option value="SICK">Sağlık Raporu</option><option value="UNPAID">Ücretsiz İzin</option></select></div><div style="color:var(--text-secondary);font-size:.75rem;">Çalışma saati ve izin aynı güne kaydedilebilir.</div></div>
             <div style="display: flex; justify-content: space-between; margin-top: 20px;">
-                <button class="btn btn-danger" onclick="App.clearDayRecords()">Temizle</button>
+                <button class="btn btn-danger" onclick="App.clearDayRecords()">Günü Temizle</button>
                 <button class="btn" onclick="App.saveDayRecords()">Kaydet</button>
             </div>
         </div>
     </div>
 
+    <script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore-compat.js"></script>
     <!-- ==========================================================================
        7. APPLICATION LOGIC (JAVASCRIPT MODULE)
        ========================================================================== -->
@@ -613,8 +637,19 @@
         /**
          * Core Engine & Application State
          */
+        const firebaseConfig = {
+            apiKey: "AIzaSyAEEXX8IOUx1wmnYaUzyFIhpmJnkZzV96k",
+            authDomain: "puantaj-c2cc0.firebaseapp.com",
+            projectId: "puantaj-c2cc0",
+            storageBucket: "puantaj-c2cc0.firebasestorage.app",
+            messagingSenderId: "982506823176",
+            appId: "1:982506823176:web:e9479f12dd27298d8c7bbd",
+            measurementId: "G-9VCGGZR0E6"
+        };
+
         const App = {
-            version: "1.0.0",
+            version: "1.1.0",
+            currentUser: null, auth: null, firestore: null, cloudUnsubscribe: null, applyingCloudData: false,
             currentDate: new Date(),
             selectedDateStr: null,
             
@@ -649,10 +684,27 @@
              */
             init() {
                 document.getElementById('app-version-label').innerText = `v${this.version}`;
-                this.loadFromLocalStorage();
-                this.applyTheme(this.settings.theme);
-                this.renderAll();
+                this.loadFromLocalStorage(); this.applyTheme(this.settings.theme); this.renderAll(); this.initializeFirebase();
             },
+            initializeFirebase() {
+                try {
+                    firebase.initializeApp(firebaseConfig); this.auth=firebase.auth(); this.firestore=firebase.firestore();
+                    this.auth.onAuthStateChanged(user=>{
+                        this.currentUser=user||null;
+                        if(user){document.getElementById('auth-screen').classList.add('hidden');document.getElementById('logout-btn').style.display='inline-flex';document.getElementById('user-name').innerText=user.displayName||user.email||'Google kullanıcısı';this.setCloudStatus('Senkronizasyon başlatılıyor…');this.startCloudListener();}
+                        else{if(this.cloudUnsubscribe){this.cloudUnsubscribe();this.cloudUnsubscribe=null;}document.getElementById('auth-screen').classList.remove('hidden');document.getElementById('logout-btn').style.display='none';document.getElementById('user-name').innerText='Oturum kapalı';this.setCloudStatus('Bulut bağlantısı yok');}
+                    });
+                } catch(error){console.error(error);document.getElementById('auth-error').innerText='Firebase bağlantısı başlatılamadı: '+error.message;this.setCloudStatus('Bağlantı hatası');}
+            },
+            async loginWithGoogle(){document.getElementById('auth-error').innerText='';try{const provider=new firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});await this.auth.signInWithPopup(provider);}catch(error){document.getElementById('auth-error').innerText=error.code==='auth/unauthorized-domain'?'Bu alan adı Firebase Authentication içinde yetkilendirilmemiş.':'Google ile giriş yapılamadı: '+error.message;}},
+            async logout(){if(this.auth) await this.auth.signOut();},
+            setCloudStatus(message){const el=document.getElementById('cloud-status');if(el)el.innerText=message;},
+            refreshSettingsInputs(){document.getElementById('setting-start').value=this.settings.workStart;document.getElementById('setting-end').value=this.settings.workEnd;document.getElementById('setting-annual-leave').value=this.settings.annualLeaveQuota;document.getElementById('setting-offset').checked=this.settings.offsetEnabled;},
+            startCloudListener(){
+                if(!this.currentUser||!this.firestore)return;if(this.cloudUnsubscribe)this.cloudUnsubscribe();const ref=this.firestore.collection('users').doc(this.currentUser.uid);let first=true;
+                this.cloudUnsubscribe=ref.onSnapshot(async snapshot=>{if(snapshot.exists){const cloud=snapshot.data();this.applyingCloudData=true;if(cloud.settings)this.settings=Object.assign({},this.settings,cloud.settings);if(cloud.db)this.db=cloud.db;this.saveToLocalStorage(false);this.applyTheme(this.settings.theme);this.refreshSettingsInputs();this.renderAll();this.applyingCloudData=false;this.setCloudStatus('Bulutla senkronize');}else if(first){await this.saveToCloud();}first=false;},error=>{console.error(error);this.setCloudStatus('Senkronizasyon hatası');});
+            },
+            async saveToCloud(){if(!this.currentUser||!this.firestore||this.applyingCloudData)return;try{this.setCloudStatus('Kaydediliyor…');await this.firestore.collection('users').doc(this.currentUser.uid).set({settings:this.settings,db:this.db,version:this.version,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});this.setCloudStatus('Buluta kaydedildi');}catch(error){console.error(error);this.setCloudStatus('Buluta kaydedilemedi');}},
 
             /**
              * Storage Management
@@ -664,16 +716,13 @@
                 if (savedSettings) this.settings = Object.assign(this.settings, JSON.parse(savedSettings));
                 if (savedDb) this.db = JSON.parse(savedDb);
 
-                // Reflect Settings UI
-                document.getElementById('setting-start').value = this.settings.workStart;
-                document.getElementById('setting-end').value = this.settings.workEnd;
-                document.getElementById('setting-annual-leave').value = this.settings.annualLeaveQuota;
-                document.getElementById('setting-offset').checked = this.settings.offsetEnabled;
+                this.refreshSettingsInputs();
             },
 
-            saveToLocalStorage() {
+            saveToLocalStorage(syncCloud = true) {
                 localStorage.setItem('puantaj_settings', JSON.stringify(this.settings));
                 localStorage.setItem('puantaj_db', JSON.stringify(this.db));
+                if(syncCloud) this.saveToCloud();
             },
 
             /**
@@ -687,7 +736,7 @@
                 event.currentTarget.classList.add('active');
 
                 const titleMap = {
-                    dashboard: "Gösterge Paneli",
+                    dashboard: "Genel Durum",
                     puantaj: "Aylık Puantaj Takvimi",
                     leave: "İzin Yönetimi",
                     analytics: "Raporlar ve Grafik Analizi",
@@ -880,7 +929,7 @@
                         const leaveClasses = { ANNUAL: "bg-annual", EXCUSED: "bg-excused", SICK: "bg-sick", UNPAID: "bg-unpaid" };
                         statusContainer.innerHTML += `<div class="status-badge ${leaveClasses[leaveType]}">${leaveLabels[leaveType]}</div>`;
                     } else if (holidayName) {
-                        statusContainer.innerHTML += `<div class="status-badge bg-holiday">${holidayName}</div>`;
+                        statusContainer.innerHTML += `<div class="status-badge bg-holiday" title="${holidayName}">${holidayName}</div>`;
                     } else if (isWknd) {
                         statusContainer.innerHTML += `<div class="status-badge bg-weekend">Hafta Sonu</div>`;
                     }
@@ -956,6 +1005,7 @@
                 
                 const warningEl = document.getElementById('leave-warning');
                 warningEl.style.display = this.db.leaves[dateStr] ? 'block' : 'none';
+                document.getElementById('modal-leave-type').value = this.db.leaves[dateStr] || '';
 
                 const container = document.getElementById('time-rows-container');
                 container.innerHTML = '';
@@ -1003,12 +1053,9 @@
                     }
                 });
 
-                if (logs.length > 0) {
-                    this.db.logs[this.selectedDateStr] = logs;
-                } else {
-                    delete this.db.logs[this.selectedDateStr];
-                }
-
+                if (logs.length > 0) this.db.logs[this.selectedDateStr] = logs; else delete this.db.logs[this.selectedDateStr];
+                const leaveType=document.getElementById('modal-leave-type').value;
+                if(leaveType)this.db.leaves[this.selectedDateStr]=leaveType;else delete this.db.leaves[this.selectedDateStr];
                 this.saveToLocalStorage();
                 this.closeModal();
                 this.renderAll();
@@ -1016,6 +1063,7 @@
 
             clearDayRecords() {
                 delete this.db.logs[this.selectedDateStr];
+                delete this.db.leaves[this.selectedDateStr];
                 this.saveToLocalStorage();
                 this.closeModal();
                 this.renderAll();
@@ -1084,7 +1132,7 @@
                             this.settings = parsed.settings;
                             this.db = parsed.db;
                             this.saveToLocalStorage();
-                            alert('Veriler başarıyla yükledi!');
+                            alert('Veriler başarıyla yüklendi!');
                             location.reload();
                         } else {
                             alert('Geçersiz yedek dosyası formatı.');

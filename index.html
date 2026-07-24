@@ -447,7 +447,7 @@
                 <a><i class="fa-solid fa-sliders"></i><span>Ayarlar</span></a>
             </li>
         </ul>
-        <div class="app-version" id="app-version-label">v1.2.0</div>
+        <div class="app-version" id="app-version-label">v1.2.1</div>
     </nav>
 
     <!-- MAIN CONTENT AREA -->
@@ -613,6 +613,7 @@
                     <button class="btn btn-secondary" onclick="document.getElementById('import-file').click()"><i class="fa-solid fa-upload"></i> JSON İçe Aktar</button>
                     <input type="file" id="import-file" style="display:none" onchange="App.importData(event)">
                     <button class="btn btn-secondary" onclick="App.exportCSV()"><i class="fa-solid fa-file-csv"></i> CSV (Excel) Aktar</button>
+                    <button class="btn btn-danger" onclick="App.resetCurrentAccountData()"><i class="fa-solid fa-rotate-left"></i> Bu Hesabın Verilerini Sıfırla</button>
                 </div>
             </div>
         </section>
@@ -690,7 +691,7 @@
         };
 
         const App = {
-            version: "1.2.0",
+            version: "1.2.1",
             currentUser: null, auth: null, firestore: null, cloudUnsubscribe: null, applyingCloudData: false,
             currentDate: new Date(),
             selectedDateStr: null,
@@ -726,15 +727,30 @@
              */
             init() {
                 document.getElementById('app-version-label').innerText = `v${this.version}`;
-                this.loadFromLocalStorage(); this.applyTheme(this.settings.theme); this.renderAll(); this.initializeFirebase();
+                this.resetInMemoryState();
+                this.initializeFirebase();
             },
             initializeFirebase() {
                 try {
                     firebase.initializeApp(firebaseConfig); this.auth=firebase.auth(); this.firestore=firebase.firestore();
                     this.auth.onAuthStateChanged(user=>{
                         this.currentUser=user||null;
-                        if(user){document.getElementById('auth-screen').classList.add('hidden');document.getElementById('logout-btn').style.display='inline-flex';document.getElementById('user-name').innerText=user.displayName||user.email||'Google kullanıcısı';this.setCloudStatus('Senkronizasyon başlatılıyor…');this.startCloudListener();}
-                        else{if(this.cloudUnsubscribe){this.cloudUnsubscribe();this.cloudUnsubscribe=null;}document.getElementById('auth-screen').classList.remove('hidden');document.getElementById('logout-btn').style.display='none';document.getElementById('user-name').innerText='Oturum kapalı';this.setCloudStatus('Bulut bağlantısı yok');}
+                        if(user){
+                            document.getElementById('auth-screen').classList.add('hidden');
+                            document.getElementById('logout-btn').style.display='inline-flex';
+                            document.getElementById('user-name').innerText=user.displayName||user.email||'Google kullanıcısı';
+                            this.loadUserLocalStorage(user.uid);
+                            this.setCloudStatus('Senkronizasyon başlatılıyor…');
+                            this.startCloudListener();
+                        } else {
+                            if(this.cloudUnsubscribe){this.cloudUnsubscribe();this.cloudUnsubscribe=null;}
+                            this.currentUser = null;
+                            this.resetInMemoryState();
+                            document.getElementById('auth-screen').classList.remove('hidden');
+                            document.getElementById('logout-btn').style.display='none';
+                            document.getElementById('user-name').innerText='Oturum kapalı';
+                            this.setCloudStatus('Bulut bağlantısı yok');
+                        }
                     });
                 } catch(error){console.error(error);document.getElementById('auth-error').innerText='Firebase bağlantısı başlatılamadı: '+error.message;this.setCloudStatus('Bağlantı hatası');}
             },
@@ -769,9 +785,75 @@
                 const hasLeave = Boolean(document.getElementById('modal-leave-type').value);
                 document.getElementById('modal-leave-details').style.display = hasLeave ? 'block' : 'none';
             },
+            getDefaultSettings() {
+                return {
+                    workStart: "07:45",
+                    workEnd: "17:30",
+                    annualLeaveQuota: 22,
+                    offsetEnabled: true,
+                    theme: "dark"
+                };
+            },
+            getEmptyDb() {
+                return { logs: {}, leaves: {} };
+            },
+            getUserStorageKeys(uid) {
+                return {
+                    settings: `puantaj_settings_${uid}`,
+                    db: `puantaj_db_${uid}`
+                };
+            },
+            resetInMemoryState() {
+                this.settings = this.getDefaultSettings();
+                this.db = this.getEmptyDb();
+                this.refreshSettingsInputs();
+                this.applyTheme(this.settings.theme);
+                this.renderAll();
+            },
+            loadUserLocalStorage(uid) {
+                this.resetInMemoryState();
+                if (!uid) return;
+
+                const keys = this.getUserStorageKeys(uid);
+                try {
+                    const savedSettings = localStorage.getItem(keys.settings);
+                    const savedDb = localStorage.getItem(keys.db);
+                    if (savedSettings) {
+                        this.settings = Object.assign(this.settings, JSON.parse(savedSettings));
+                    }
+                    if (savedDb) {
+                        this.db = JSON.parse(savedDb);
+                    }
+                    this.migrateLeaveRecords();
+                } catch (error) {
+                    console.warn('Kullanıcıya ait yerel kayıt okunamadı:', error);
+                }
+                this.refreshSettingsInputs();
+                this.applyTheme(this.settings.theme);
+                this.renderAll();
+            },
             startCloudListener(){
                 if(!this.currentUser||!this.firestore)return;if(this.cloudUnsubscribe)this.cloudUnsubscribe();const ref=this.firestore.collection('users').doc(this.currentUser.uid);let first=true;
-                this.cloudUnsubscribe=ref.onSnapshot(async snapshot=>{if(snapshot.exists){const cloud=snapshot.data();this.applyingCloudData=true;if(cloud.settings)this.settings=Object.assign({},this.settings,cloud.settings);if(cloud.db)this.db=cloud.db;this.migrateLeaveRecords();this.saveToLocalStorage(false);this.applyTheme(this.settings.theme);this.refreshSettingsInputs();this.renderAll();this.applyingCloudData=false;this.setCloudStatus('Bulutla senkronize');}else if(first){await this.saveToCloud();}first=false;},error=>{console.error(error);this.setCloudStatus('Senkronizasyon hatası');});
+                this.cloudUnsubscribe=ref.onSnapshot(async snapshot=>{
+                    if(snapshot.exists){
+                        const cloud=snapshot.data();
+                        this.applyingCloudData=true;
+                        this.settings = Object.assign(this.getDefaultSettings(), cloud.settings || {});
+                        this.db = cloud.db || this.getEmptyDb();
+                        this.migrateLeaveRecords();
+                        this.saveToLocalStorage(false);
+                        this.applyTheme(this.settings.theme);
+                        this.refreshSettingsInputs();
+                        this.renderAll();
+                        this.applyingCloudData=false;
+                        this.setCloudStatus('Bulutla senkronize');
+                    } else if(first) {
+                        // Yeni kullanıcı her zaman boş ve bağımsız veriyle başlar.
+                        this.resetInMemoryState();
+                        await this.saveToCloud();
+                    }
+                    first=false;
+                },error=>{console.error(error);this.setCloudStatus('Senkronizasyon hatası');});
             },
             async saveToCloud(){if(!this.currentUser||!this.firestore||this.applyingCloudData)return;try{this.setCloudStatus('Kaydediliyor…');await this.firestore.collection('users').doc(this.currentUser.uid).set({settings:this.settings,db:this.db,version:this.version,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});this.setCloudStatus('Buluta kaydedildi');}catch(error){console.error(error);this.setCloudStatus('Buluta kaydedilemedi');}},
 
@@ -779,19 +861,15 @@
              * Storage Management
              */
             loadFromLocalStorage() {
-                const savedSettings = localStorage.getItem('puantaj_settings');
-                const savedDb = localStorage.getItem('puantaj_db');
-
-                if (savedSettings) this.settings = Object.assign(this.settings, JSON.parse(savedSettings));
-                if (savedDb) this.db = JSON.parse(savedDb);
-
-                this.migrateLeaveRecords();
-                this.refreshSettingsInputs();
+                if (this.currentUser) this.loadUserLocalStorage(this.currentUser.uid);
             },
 
             saveToLocalStorage(syncCloud = true) {
-                localStorage.setItem('puantaj_settings', JSON.stringify(this.settings));
-                localStorage.setItem('puantaj_db', JSON.stringify(this.db));
+                if (this.currentUser) {
+                    const keys = this.getUserStorageKeys(this.currentUser.uid);
+                    localStorage.setItem(keys.settings, JSON.stringify(this.settings));
+                    localStorage.setItem(keys.db, JSON.stringify(this.db));
+                }
                 if(syncCloud) this.saveToCloud();
             },
 
@@ -1103,8 +1181,10 @@
                 const existingLogs = this.db.logs[dateStr] || [];
 
                 if (existingLogs.length === 0) {
-                    // Default suggest initial standard row
-                    this.addTimeRow(this.settings.workStart, this.settings.workEnd);
+                    if (!existingLeave) {
+                        // Yalnızca çalışma kaydı girilecek günlerde varsayılan saat öner.
+                        this.addTimeRow(this.settings.workStart, this.settings.workEnd);
+                    }
                 } else {
                     existingLogs.forEach(log => this.addTimeRow(log.in, log.out));
                 }
@@ -1143,9 +1223,10 @@
                     }
                 });
 
-                if (logs.length > 0) this.db.logs[this.selectedDateStr] = logs; else delete this.db.logs[this.selectedDateStr];
                 const leaveType = document.getElementById('modal-leave-type').value;
                 if (leaveType) {
+                    // İzin seçildiğinde gün çalışma kaydından izin kaydına dönüştürülür.
+                    delete this.db.logs[this.selectedDateStr];
                     this.db.leaves[this.selectedDateStr] = {
                         type: leaveType,
                         duration: Number(document.getElementById('modal-leave-duration').value) === 0.5 ? 0.5 : 1,
@@ -1153,6 +1234,11 @@
                     };
                 } else {
                     delete this.db.leaves[this.selectedDateStr];
+                    if (logs.length > 0) {
+                        this.db.logs[this.selectedDateStr] = logs;
+                    } else {
+                        delete this.db.logs[this.selectedDateStr];
+                    }
                 }
                 this.saveToLocalStorage();
                 this.closeModal();
@@ -1183,6 +1269,7 @@
 
                 while (curr <= end) {
                     const dateStr = curr.toISOString().split('T')[0];
+                    delete this.db.logs[dateStr];
                     this.db.leaves[dateStr] = { type, duration, description };
                     curr.setDate(curr.getDate() + 1);
                 }
@@ -1204,6 +1291,35 @@
                 this.saveToLocalStorage();
                 alert('Ayarlar kaydedildi.');
                 this.renderAll();
+            },
+
+            async resetCurrentAccountData() {
+                if (!this.currentUser || !this.firestore) return;
+
+                const confirmed = confirm(
+                    'Bu Google hesabına ait tüm puantaj, izin ve ayar verileri silinecek. Bu işlem geri alınamaz. Devam edilsin mi?'
+                );
+                if (!confirmed) return;
+
+                this.resetInMemoryState();
+                const keys = this.getUserStorageKeys(this.currentUser.uid);
+                localStorage.removeItem(keys.settings);
+                localStorage.removeItem(keys.db);
+
+                try {
+                    await this.firestore.collection('users').doc(this.currentUser.uid).set({
+                        settings: this.settings,
+                        db: this.db,
+                        version: this.version,
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                    this.saveToLocalStorage(false);
+                    this.setCloudStatus('Hesap verileri sıfırlandı');
+                    alert('Bu hesaba ait veriler sıfırlandı.');
+                } catch (error) {
+                    console.error('Hesap sıfırlama hatası:', error);
+                    alert('Veriler sıfırlanırken hata oluştu.');
+                }
             },
 
             /**

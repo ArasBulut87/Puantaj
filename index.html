@@ -312,7 +312,7 @@
             color: var(--text-secondary);
         }
 
-        input[type="text"], input[type="time"], input[type="date"], input[type="number"], select {
+        input[type="text"], input[type="time"], input[type="date"], input[type="number"], select, textarea {
             width: 100%;
             padding: 10px;
             border-radius: 6px;
@@ -320,6 +320,11 @@
             background-color: var(--bg-card);
             color: var(--text-primary);
             outline: none;
+        }
+
+        textarea {
+            resize: vertical;
+            min-height: 78px;
         }
 
         /* ==========================================================================
@@ -427,7 +432,7 @@
         </div>
         <ul class="nav-links">
             <li class="active" onclick="App.switchTab('dashboard')">
-                <a><i class="fa-solid fa-chart-pie"></i><span>Dashboard</span></a>
+                <a><i class="fa-solid fa-chart-pie"></i><span>Genel Durum</span></a>
             </li>
             <li onclick="App.switchTab('puantaj')">
                 <a><i class="fa-solid fa-calendar-days"></i><span>Aylık Puantaj</span></a>
@@ -442,7 +447,7 @@
                 <a><i class="fa-solid fa-sliders"></i><span>Ayarlar</span></a>
             </li>
         </ul>
-        <div class="app-version" id="app-version-label">v1.1.0</div>
+        <div class="app-version" id="app-version-label">v1.2.0</div>
     </nav>
 
     <!-- MAIN CONTENT AREA -->
@@ -541,6 +546,17 @@
                             <input type="date" id="leave-end" required>
                         </div>
                     </div>
+                    <div class="form-group">
+                        <label>İzin Süresi</label>
+                        <select id="leave-duration">
+                            <option value="1">Tam Gün</option>
+                            <option value="0.5">Yarım Gün</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Açıklama (zorunlu değil)</label>
+                        <textarea id="leave-description" maxlength="300" placeholder="İzinle ilgili kısa bir açıklama yazabilirsiniz."></textarea>
+                    </div>
                     <button type="submit" class="btn"><i class="fa-solid fa-plus"></i> İzni Kaydet</button>
                 </form>
             </div>
@@ -574,8 +590,9 @@
                     <input type="time" id="setting-end" value="17:30">
                 </div>
                 <div class="form-group">
-                    <label>Toplam Yıllık İzin Hakkı (Gün)</label>
-                    <input type="number" id="setting-annual-leave" value="22">
+                    <label>Yıllık İzin Bakiyesi (Gün)</label>
+                    <input type="number" id="setting-annual-leave" value="22" min="0" step="0.5">
+                    <small style="display:block;color:var(--text-secondary);margin-top:6px;">Örnek: 9.5 gün</small>
                 </div>
 
                 <div class="toggle-container">
@@ -619,7 +636,32 @@
             </div>
 
             <button class="btn btn-secondary" style="width: 100%; margin-top: 10px;" onclick="App.addTimeRow()"><i class="fa-solid fa-plus"></i> Saat Ekle</button>
-            <div class="leave-modal-box"><div class="form-group"><label>Bu gün için izin kaydı</label><select id="modal-leave-type"><option value="">İzin yok</option><option value="ANNUAL">Yıllık İzin</option><option value="EXCUSED">Mazeret İzni</option><option value="SICK">Sağlık Raporu</option><option value="UNPAID">Ücretsiz İzin</option></select></div><div style="color:var(--text-secondary);font-size:.75rem;">Çalışma saati ve izin aynı güne kaydedilebilir.</div></div>
+            <div class="leave-modal-box">
+                <div class="form-group">
+                    <label>Bu gün için izin kaydı</label>
+                    <select id="modal-leave-type" onchange="App.updateModalLeaveFields()">
+                        <option value="">İzin yok</option>
+                        <option value="ANNUAL">Yıllık İzin</option>
+                        <option value="EXCUSED">Mazeret İzni</option>
+                        <option value="SICK">Sağlık Raporu</option>
+                        <option value="UNPAID">Ücretsiz İzin</option>
+                    </select>
+                </div>
+                <div id="modal-leave-details">
+                    <div class="form-group">
+                        <label>İzin Süresi</label>
+                        <select id="modal-leave-duration">
+                            <option value="1">Tam Gün</option>
+                            <option value="0.5">Yarım Gün</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Açıklama (zorunlu değil)</label>
+                        <textarea id="modal-leave-description" maxlength="300" placeholder="İzinle ilgili kısa bir açıklama yazabilirsiniz."></textarea>
+                    </div>
+                </div>
+                <div style="color:var(--text-secondary);font-size:.75rem;">Açıklama girilen günlerde takvimde not simgesi görünür. Güne tekrar tıklayarak açıklamayı okuyabilirsiniz.</div>
+            </div>
             <div style="display: flex; justify-content: space-between; margin-top: 20px;">
                 <button class="btn btn-danger" onclick="App.clearDayRecords()">Günü Temizle</button>
                 <button class="btn" onclick="App.saveDayRecords()">Kaydet</button>
@@ -648,7 +690,7 @@
         };
 
         const App = {
-            version: "1.1.0",
+            version: "1.2.0",
             currentUser: null, auth: null, firestore: null, cloudUnsubscribe: null, applyingCloudData: false,
             currentDate: new Date(),
             selectedDateStr: null,
@@ -665,7 +707,7 @@
             // Database Object (Local Storage)
             db: {
                 logs: {},   // Structure: { "YYYY-MM-DD": [ {in: "07:45", out: "12:00"}, ... ] }
-                leaves: {}  // Structure: { "YYYY-MM-DD": "ANNUAL" | "EXCUSED" | "SICK" | "UNPAID" }
+                leaves: {}  // { "YYYY-MM-DD": { type, duration, description } }
             },
 
             // Fixed Official Holidays Engine (Turkey)
@@ -700,9 +742,36 @@
             async logout(){if(this.auth) await this.auth.signOut();},
             setCloudStatus(message){const el=document.getElementById('cloud-status');if(el)el.innerText=message;},
             refreshSettingsInputs(){document.getElementById('setting-start').value=this.settings.workStart;document.getElementById('setting-end').value=this.settings.workEnd;document.getElementById('setting-annual-leave').value=this.settings.annualLeaveQuota;document.getElementById('setting-offset').checked=this.settings.offsetEnabled;},
+            normalizeLeave(leave) {
+                if (!leave) return null;
+                if (typeof leave === 'string') {
+                    return { type: leave, duration: 1, description: '' };
+                }
+                return {
+                    type: leave.type || '',
+                    duration: Number(leave.duration) === 0.5 ? 0.5 : 1,
+                    description: String(leave.description || '').trim()
+                };
+            },
+            migrateLeaveRecords() {
+                if (!this.db.leaves) this.db.leaves = {};
+                Object.keys(this.db.leaves).forEach(dateStr => {
+                    const normalized = this.normalizeLeave(this.db.leaves[dateStr]);
+                    if (normalized && normalized.type) this.db.leaves[dateStr] = normalized;
+                    else delete this.db.leaves[dateStr];
+                });
+            },
+            formatLeaveDays(value) {
+                const number = Math.round((Number(value) || 0) * 10) / 10;
+                return Number.isInteger(number) ? String(number) : number.toFixed(1);
+            },
+            updateModalLeaveFields() {
+                const hasLeave = Boolean(document.getElementById('modal-leave-type').value);
+                document.getElementById('modal-leave-details').style.display = hasLeave ? 'block' : 'none';
+            },
             startCloudListener(){
                 if(!this.currentUser||!this.firestore)return;if(this.cloudUnsubscribe)this.cloudUnsubscribe();const ref=this.firestore.collection('users').doc(this.currentUser.uid);let first=true;
-                this.cloudUnsubscribe=ref.onSnapshot(async snapshot=>{if(snapshot.exists){const cloud=snapshot.data();this.applyingCloudData=true;if(cloud.settings)this.settings=Object.assign({},this.settings,cloud.settings);if(cloud.db)this.db=cloud.db;this.saveToLocalStorage(false);this.applyTheme(this.settings.theme);this.refreshSettingsInputs();this.renderAll();this.applyingCloudData=false;this.setCloudStatus('Bulutla senkronize');}else if(first){await this.saveToCloud();}first=false;},error=>{console.error(error);this.setCloudStatus('Senkronizasyon hatası');});
+                this.cloudUnsubscribe=ref.onSnapshot(async snapshot=>{if(snapshot.exists){const cloud=snapshot.data();this.applyingCloudData=true;if(cloud.settings)this.settings=Object.assign({},this.settings,cloud.settings);if(cloud.db)this.db=cloud.db;this.migrateLeaveRecords();this.saveToLocalStorage(false);this.applyTheme(this.settings.theme);this.refreshSettingsInputs();this.renderAll();this.applyingCloudData=false;this.setCloudStatus('Bulutla senkronize');}else if(first){await this.saveToCloud();}first=false;},error=>{console.error(error);this.setCloudStatus('Senkronizasyon hatası');});
             },
             async saveToCloud(){if(!this.currentUser||!this.firestore||this.applyingCloudData)return;try{this.setCloudStatus('Kaydediliyor…');await this.firestore.collection('users').doc(this.currentUser.uid).set({settings:this.settings,db:this.db,version:this.version,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});this.setCloudStatus('Buluta kaydedildi');}catch(error){console.error(error);this.setCloudStatus('Buluta kaydedilemedi');}},
 
@@ -716,6 +785,7 @@
                 if (savedSettings) this.settings = Object.assign(this.settings, JSON.parse(savedSettings));
                 if (savedDb) this.db = JSON.parse(savedDb);
 
+                this.migrateLeaveRecords();
                 this.refreshSettingsInputs();
             },
 
@@ -763,6 +833,15 @@
             /**
              * Time Calculations Core Engine
              */
+            escapeHtml(value) {
+                return String(value ?? '')
+                    .replaceAll('&', '&amp;')
+                    .replaceAll('<', '&lt;')
+                    .replaceAll('>', '&gt;')
+                    .replaceAll('"', '&quot;')
+                    .replaceAll("'", '&#039;');
+            },
+
             timeToMinutes(timeStr) {
                 if (!timeStr) return 0;
                 const [h, m] = timeStr.split(':').map(Number);
@@ -912,7 +991,8 @@
                     const holidayName = this.isHoliday(dateStr);
                     const isWknd = this.isWeekend(d);
                     const calc = this.calculateDay(dateStr);
-                    const leaveType = this.db.leaves[dateStr];
+                    const leave = this.normalizeLeave(this.db.leaves[dateStr]);
+                    const leaveType = leave?.type;
 
                     if (calc.logsCount > 0) {
                         if (calc.overtime > 0) {
@@ -927,7 +1007,12 @@
                     } else if (leaveType) {
                         const leaveLabels = { ANNUAL: "Yıllık İzin", EXCUSED: "Mazeret", SICK: "Rapor", UNPAID: "Ücretsiz" };
                         const leaveClasses = { ANNUAL: "bg-annual", EXCUSED: "bg-excused", SICK: "bg-sick", UNPAID: "bg-unpaid" };
-                        statusContainer.innerHTML += `<div class="status-badge ${leaveClasses[leaveType]}">${leaveLabels[leaveType]}</div>`;
+                        const durationText = leave.duration === 0.5 ? ' ½ Gün' : '';
+                        const noteIcon = leave.description ? ' <i class="fa-solid fa-note-sticky"></i>' : '';
+                        const tooltip = leave.description
+                            ? `${leaveLabels[leaveType]}${durationText} — ${leave.description}`
+                            : `${leaveLabels[leaveType]}${durationText}`;
+                        statusContainer.innerHTML += `<div class="status-badge ${leaveClasses[leaveType]}" title="${this.escapeHtml(tooltip)}">${leaveLabels[leaveType]}${durationText}${noteIcon}</div>`;
                     } else if (holidayName) {
                         statusContainer.innerHTML += `<div class="status-badge bg-holiday" title="${holidayName}">${holidayName}</div>`;
                     } else if (isWknd) {
@@ -983,12 +1068,13 @@
 
                 // Leave Balance Calculation
                 let usedAnnualLeave = 0;
-                Object.values(this.db.leaves).forEach(type => {
-                    if (type === 'ANNUAL') usedAnnualLeave++;
+                Object.values(this.db.leaves).forEach(rawLeave => {
+                    const leave = this.normalizeLeave(rawLeave);
+                    if (leave?.type === 'ANNUAL') usedAnnualLeave += leave.duration;
                 });
 
-                const remainingLeave = this.settings.annualLeaveQuota - usedAnnualLeave;
-                document.getElementById('dash-leave').innerText = `${remainingLeave} Gün`;
+                const remainingLeave = Math.max(0, Number(this.settings.annualLeaveQuota || 0) - usedAnnualLeave);
+                document.getElementById('dash-leave').innerText = `${this.formatLeaveDays(remainingLeave)} Gün`;
             },
 
             renderAll() {
@@ -1004,8 +1090,12 @@
                 document.getElementById('modal-date-title').innerText = `${dateStr} Giriş / Çıkış Kaydı`;
                 
                 const warningEl = document.getElementById('leave-warning');
-                warningEl.style.display = this.db.leaves[dateStr] ? 'block' : 'none';
-                document.getElementById('modal-leave-type').value = this.db.leaves[dateStr] || '';
+                const existingLeave = this.normalizeLeave(this.db.leaves[dateStr]);
+                warningEl.style.display = existingLeave ? 'block' : 'none';
+                document.getElementById('modal-leave-type').value = existingLeave?.type || '';
+                document.getElementById('modal-leave-duration').value = String(existingLeave?.duration || 1);
+                document.getElementById('modal-leave-description').value = existingLeave?.description || '';
+                this.updateModalLeaveFields();
 
                 const container = document.getElementById('time-rows-container');
                 container.innerHTML = '';
@@ -1054,8 +1144,16 @@
                 });
 
                 if (logs.length > 0) this.db.logs[this.selectedDateStr] = logs; else delete this.db.logs[this.selectedDateStr];
-                const leaveType=document.getElementById('modal-leave-type').value;
-                if(leaveType)this.db.leaves[this.selectedDateStr]=leaveType;else delete this.db.leaves[this.selectedDateStr];
+                const leaveType = document.getElementById('modal-leave-type').value;
+                if (leaveType) {
+                    this.db.leaves[this.selectedDateStr] = {
+                        type: leaveType,
+                        duration: Number(document.getElementById('modal-leave-duration').value) === 0.5 ? 0.5 : 1,
+                        description: document.getElementById('modal-leave-description').value.trim()
+                    };
+                } else {
+                    delete this.db.leaves[this.selectedDateStr];
+                }
                 this.saveToLocalStorage();
                 this.closeModal();
                 this.renderAll();
@@ -1077,14 +1175,15 @@
                 const type = document.getElementById('leave-type').value;
                 const startStr = document.getElementById('leave-start').value;
                 const endStr = document.getElementById('leave-end').value;
+                const duration = Number(document.getElementById('leave-duration').value) === 0.5 ? 0.5 : 1;
+                const description = document.getElementById('leave-description').value.trim();
 
                 let curr = new Date(startStr);
                 const end = new Date(endStr);
 
                 while (curr <= end) {
                     const dateStr = curr.toISOString().split('T')[0];
-                    // Save leave entry
-                    this.db.leaves[dateStr] = type;
+                    this.db.leaves[dateStr] = { type, duration, description };
                     curr.setDate(curr.getDate() + 1);
                 }
 
@@ -1099,7 +1198,7 @@
             saveSettings() {
                 this.settings.workStart = document.getElementById('setting-start').value;
                 this.settings.workEnd = document.getElementById('setting-end').value;
-                this.settings.annualLeaveQuota = parseInt(document.getElementById('setting-annual-leave').value) || 0;
+                this.settings.annualLeaveQuota = Math.max(0, parseFloat(document.getElementById('setting-annual-leave').value) || 0);
                 this.settings.offsetEnabled = document.getElementById('setting-offset').checked;
 
                 this.saveToLocalStorage();
@@ -1202,8 +1301,11 @@
 
                 // Calculate Leave Breakdown
                 const leaveCounts = { ANNUAL: 0, EXCUSED: 0, SICK: 0, UNPAID: 0 };
-                Object.values(this.db.leaves).forEach(type => {
-                    if (leaveCounts[type] !== undefined) leaveCounts[type]++;
+                Object.values(this.db.leaves).forEach(rawLeave => {
+                    const leave = this.normalizeLeave(rawLeave);
+                    if (leave && leaveCounts[leave.type] !== undefined) {
+                        leaveCounts[leave.type] += leave.duration;
+                    }
                 });
 
                 // Render Leave Pie Chart

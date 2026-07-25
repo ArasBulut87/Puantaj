@@ -416,7 +416,11 @@
             .calendar-day{min-height:72px;padding:5px;border-radius:6px}.calendar-day-head{font-size:.72rem;padding:6px 0}
             .calendar-day .day-num{font-size:.75rem}.status-badge{font-size:.56rem;padding:3px 2px}
             .calendar-header h2{font-size:1rem}.calendar-header .btn{padding:8px;font-size:0}.calendar-header .btn i{font-size:.9rem}
-            .header-bar{align-items:flex-start}.user-info{display:none}
+            .header-bar{align-items:flex-start}
+            .user-area{gap:6px;flex-wrap:wrap;justify-content:flex-end}
+            .user-info{display:block;max-width:135px;font-size:.65rem;line-height:1.2}
+            .cloud-status{font-size:.6rem}
+            .user-area .btn{padding:8px 10px}
         }
 
     </style>
@@ -447,7 +451,7 @@
                 <a><i class="fa-solid fa-sliders"></i><span>Ayarlar</span></a>
             </li>
         </ul>
-        <div class="app-version" id="app-version-label">v1.2.1</div>
+        <div class="app-version" id="app-version-label">v1.2.2</div>
     </nav>
 
     <!-- MAIN CONTENT AREA -->
@@ -461,7 +465,7 @@
             </div>
             <div class="user-area">
                 <div class="user-info"><span id="user-name">Oturum bekleniyor</span><span class="cloud-status" id="cloud-status">Bulut bağlantısı hazırlanıyor…</span></div>
-                <button class="btn btn-secondary" onclick="App.toggleTheme()" title="Tema"><i class="fa-solid fa-moon" id="theme-icon"></i></button>
+                <button class="btn btn-secondary" id="theme-btn" onclick="App.toggleTheme()" title="Karanlık görünüm"><i class="fa-solid fa-moon" id="theme-icon"></i></button>
                 <button class="btn btn-secondary" id="logout-btn" onclick="App.logout()" title="Çıkış" style="display:none;"><i class="fa-solid fa-right-from-bracket"></i></button>
             </div>
         </header>
@@ -590,9 +594,9 @@
                     <input type="time" id="setting-end" value="17:30">
                 </div>
                 <div class="form-group">
-                    <label>Yıllık İzin Bakiyesi (Gün)</label>
+                    <label>Mevcut Kalan Yıllık İzin (Gün)</label>
                     <input type="number" id="setting-annual-leave" value="22" min="0" step="0.5">
-                    <small style="display:block;color:var(--text-secondary);margin-top:6px;">Örnek: 9.5 gün</small>
+                    <small style="display:block;color:var(--text-secondary);margin-top:6px;">Örnek: 9.5. Yeni yıllık izin kaydında bu bakiyeden otomatik düşülür.</small>
                 </div>
 
                 <div class="toggle-container">
@@ -663,9 +667,18 @@
                 </div>
                 <div style="color:var(--text-secondary);font-size:.75rem;">Açıklama girilen günlerde takvimde not simgesi görünür. Güne tekrar tıklayarak açıklamayı okuyabilirsiniz.</div>
             </div>
-            <div style="display: flex; justify-content: space-between; margin-top: 20px;">
-                <button class="btn btn-danger" onclick="App.clearDayRecords()">Günü Temizle</button>
-                <button class="btn" onclick="App.saveDayRecords()">Kaydet</button>
+            <div style="display:flex;gap:10px;justify-content:space-between;margin-top:20px;flex-wrap:wrap;">
+                <button class="btn btn-danger" onclick="App.clearDayRecords()">
+                    <i class="fa-solid fa-trash"></i> Günü Temizle
+                </button>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                    <button class="btn btn-secondary" onclick="App.saveWorkDay()">
+                        <i class="fa-solid fa-clock"></i> Çalışma Kaydet
+                    </button>
+                    <button class="btn" onclick="App.saveLeaveDay()">
+                        <i class="fa-solid fa-plane-departure"></i> İzin Kaydet
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -691,7 +704,7 @@
         };
 
         const App = {
-            version: "1.2.1",
+            version: "1.2.2",
             currentUser: null, auth: null, firestore: null, cloudUnsubscribe: null, applyingCloudData: false,
             currentDate: new Date(),
             selectedDateStr: null,
@@ -780,6 +793,21 @@
             formatLeaveDays(value) {
                 const number = Math.round((Number(value) || 0) * 10) / 10;
                 return Number.isInteger(number) ? String(number) : number.toFixed(1);
+            },
+            annualLeaveAmount(rawLeave) {
+                const leave = this.normalizeLeave(rawLeave);
+                return leave?.type === 'ANNUAL' ? leave.duration : 0;
+            },
+            applyAnnualLeaveChange(oldLeave, newLeave) {
+                const oldAmount = this.annualLeaveAmount(oldLeave);
+                const newAmount = this.annualLeaveAmount(newLeave);
+                const difference = newAmount - oldAmount;
+                const currentBalance = Number(this.settings.annualLeaveQuota || 0);
+                this.settings.annualLeaveQuota = Math.max(
+                    0,
+                    Math.round((currentBalance - difference) * 10) / 10
+                );
+                this.refreshSettingsInputs();
             },
             updateModalLeaveFields() {
                 const hasLeave = Boolean(document.getElementById('modal-leave-type').value);
@@ -870,7 +898,7 @@
                     localStorage.setItem(keys.settings, JSON.stringify(this.settings));
                     localStorage.setItem(keys.db, JSON.stringify(this.db));
                 }
-                if(syncCloud) this.saveToCloud();
+                return syncCloud ? this.saveToCloud() : Promise.resolve();
             },
 
             /**
@@ -905,7 +933,14 @@
             applyTheme(theme) {
                 document.body.setAttribute('data-theme', theme);
                 const icon = document.getElementById('theme-icon');
-                icon.className = theme === 'dark' ? 'fa-solid fa-moon' : 'fa-solid fa-sun';
+                const button = document.getElementById('theme-btn');
+                if (theme === 'dark') {
+                    icon.className = 'fa-solid fa-moon';
+                    if (button) button.title = 'Aydınlık görünüme geç';
+                } else {
+                    icon.className = 'fa-regular fa-sun';
+                    if (button) button.title = 'Karanlık görünüme geç';
+                }
             },
 
             /**
@@ -1144,15 +1179,10 @@
                     netEl.style.color = "var(--text-secondary)";
                 }
 
-                // Leave Balance Calculation
-                let usedAnnualLeave = 0;
-                Object.values(this.db.leaves).forEach(rawLeave => {
-                    const leave = this.normalizeLeave(rawLeave);
-                    if (leave?.type === 'ANNUAL') usedAnnualLeave += leave.duration;
-                });
-
-                const remainingLeave = Math.max(0, Number(this.settings.annualLeaveQuota || 0) - usedAnnualLeave);
-                document.getElementById('dash-leave').innerText = `${this.formatLeaveDays(remainingLeave)} Gün`;
+                // Ayarlardaki değer mevcut kalan izin bakiyesidir.
+                const remainingLeave = Math.max(0, Number(this.settings.annualLeaveQuota || 0));
+                document.getElementById('dash-leave').innerText =
+                    `${this.formatLeaveDays(remainingLeave)} Gün`;
             },
 
             renderAll() {
@@ -1211,44 +1241,84 @@
                 container.appendChild(row);
             },
 
-            saveDayRecords() {
-                const rows = document.querySelectorAll('.time-row');
+            collectTimeRows() {
                 const logs = [];
-
-                rows.forEach(row => {
+                document.querySelectorAll('.time-row').forEach(row => {
                     const inVal = row.querySelector('.time-in').value;
                     const outVal = row.querySelector('.time-out').value;
-                    if (inVal && outVal) {
-                        logs.push({ in: inVal, out: outVal });
-                    }
+                    if (inVal && outVal) logs.push({ in: inVal, out: outVal });
                 });
+                return logs;
+            },
 
-                const leaveType = document.getElementById('modal-leave-type').value;
-                if (leaveType) {
-                    // İzin seçildiğinde gün çalışma kaydından izin kaydına dönüştürülür.
-                    delete this.db.logs[this.selectedDateStr];
-                    this.db.leaves[this.selectedDateStr] = {
-                        type: leaveType,
-                        duration: Number(document.getElementById('modal-leave-duration').value) === 0.5 ? 0.5 : 1,
-                        description: document.getElementById('modal-leave-description').value.trim()
-                    };
-                } else {
-                    delete this.db.leaves[this.selectedDateStr];
-                    if (logs.length > 0) {
-                        this.db.logs[this.selectedDateStr] = logs;
-                    } else {
-                        delete this.db.logs[this.selectedDateStr];
-                    }
+            async saveWorkDay() {
+                const logs = this.collectTimeRows();
+                if (logs.length === 0) {
+                    alert('Çalışma kaydı için en az bir giriş ve çıkış saati girin.');
+                    return;
                 }
-                this.saveToLocalStorage();
+
+                const oldLeave = this.db.leaves[this.selectedDateStr];
+                this.applyAnnualLeaveChange(oldLeave, null);
+                delete this.db.leaves[this.selectedDateStr];
+                this.db.logs[this.selectedDateStr] = logs;
+
+                await this.saveToLocalStorage();
                 this.closeModal();
                 this.renderAll();
             },
 
-            clearDayRecords() {
+            async saveLeaveDay() {
+                const leaveType = document.getElementById('modal-leave-type').value;
+                if (!leaveType) {
+                    alert('Önce izin türünü seçin.');
+                    return;
+                }
+
+                const newLeave = {
+                    type: leaveType,
+                    duration: Number(
+                        document.getElementById('modal-leave-duration').value
+                    ) === 0.5 ? 0.5 : 1,
+                    description: document
+                        .getElementById('modal-leave-description')
+                        .value.trim()
+                };
+
+                const oldLeave = this.db.leaves[this.selectedDateStr];
+                this.applyAnnualLeaveChange(oldLeave, newLeave);
+
+                // İzin kaydı çalışma kaydının yerine geçer.
+                delete this.db.logs[this.selectedDateStr];
+                this.db.leaves[this.selectedDateStr] = newLeave;
+
+                await this.saveToLocalStorage();
+                this.closeModal();
+                this.renderAll();
+            },
+
+            async clearDayRecords() {
+                const hasData =
+                    Boolean(this.db.logs[this.selectedDateStr]) ||
+                    Boolean(this.db.leaves[this.selectedDateStr]);
+
+                if (!hasData) {
+                    this.closeModal();
+                    return;
+                }
+
+                const confirmed = confirm(
+                    `${this.selectedDateStr} tarihindeki çalışma ve izin kaydı silinsin mi?`
+                );
+                if (!confirmed) return;
+
+                const oldLeave = this.db.leaves[this.selectedDateStr];
+                this.applyAnnualLeaveChange(oldLeave, null);
+
                 delete this.db.logs[this.selectedDateStr];
                 delete this.db.leaves[this.selectedDateStr];
-                this.saveToLocalStorage();
+
+                await this.saveToLocalStorage();
                 this.closeModal();
                 this.renderAll();
             },
@@ -1256,7 +1326,7 @@
             /**
              * Leave Entry Sub-system
              */
-            saveLeave(e) {
+            async saveLeave(e) {
                 e.preventDefault();
                 const type = document.getElementById('leave-type').value;
                 const startStr = document.getElementById('leave-start').value;
@@ -1269,12 +1339,15 @@
 
                 while (curr <= end) {
                     const dateStr = curr.toISOString().split('T')[0];
+                    const oldLeave = this.db.leaves[dateStr];
+                    const newLeave = { type, duration, description };
+                    this.applyAnnualLeaveChange(oldLeave, newLeave);
                     delete this.db.logs[dateStr];
-                    this.db.leaves[dateStr] = { type, duration, description };
+                    this.db.leaves[dateStr] = newLeave;
                     curr.setDate(curr.getDate() + 1);
                 }
 
-                this.saveToLocalStorage();
+                await this.saveToLocalStorage();
                 alert('İzin kaydı başarıyla eklendi.');
                 this.renderAll();
             },

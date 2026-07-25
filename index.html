@@ -3,6 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
     <title>Profesyonel Personel Puantaj ve İzin Takip Sistemi</title>
     
     <!-- Google Fonts & FontAwesome Icons -->
@@ -451,7 +454,7 @@
                 <a><i class="fa-solid fa-sliders"></i><span>Ayarlar</span></a>
             </li>
         </ul>
-        <div class="app-version" id="app-version-label">v1.2.2</div>
+        <div class="app-version" id="app-version-label">v1.2.3</div>
     </nav>
 
     <!-- MAIN CONTENT AREA -->
@@ -704,8 +707,8 @@
         };
 
         const App = {
-            version: "1.2.2",
-            currentUser: null, auth: null, firestore: null, cloudUnsubscribe: null, applyingCloudData: false,
+            version: "1.2.3",
+            currentUser: null, auth: null, firestore: null, cloudUnsubscribe: null, applyingCloudData: false, savingCloud: false,
             currentDate: new Date(),
             selectedDateStr: null,
             
@@ -863,6 +866,7 @@
             startCloudListener(){
                 if(!this.currentUser||!this.firestore)return;if(this.cloudUnsubscribe)this.cloudUnsubscribe();const ref=this.firestore.collection('users').doc(this.currentUser.uid);let first=true;
                 this.cloudUnsubscribe=ref.onSnapshot(async snapshot=>{
+                    if (this.savingCloud && snapshot.metadata.hasPendingWrites) return;
                     if(snapshot.exists){
                         const cloud=snapshot.data();
                         this.applyingCloudData=true;
@@ -883,7 +887,41 @@
                     first=false;
                 },error=>{console.error(error);this.setCloudStatus('Senkronizasyon hatası');});
             },
-            async saveToCloud(){if(!this.currentUser||!this.firestore||this.applyingCloudData)return;try{this.setCloudStatus('Kaydediliyor…');await this.firestore.collection('users').doc(this.currentUser.uid).set({settings:this.settings,db:this.db,version:this.version,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});this.setCloudStatus('Buluta kaydedildi');}catch(error){console.error(error);this.setCloudStatus('Buluta kaydedilemedi');}},
+            async saveToCloud() {
+                if (!this.currentUser || !this.firestore || this.applyingCloudData) return true;
+
+                this.savingCloud = true;
+                this.setCloudStatus('Kaydediliyor…');
+
+                try {
+                    // Belgenin tamamı yenilenir. Böylece yerelden silinen günler
+                    // Firestore içinde eski kayıt olarak kalmaz.
+                    const payload = {
+                        settings: JSON.parse(JSON.stringify(this.settings)),
+                        db: JSON.parse(JSON.stringify(this.db)),
+                        version: this.version,
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    };
+
+                    await this.firestore
+                        .collection('users')
+                        .doc(this.currentUser.uid)
+                        .set(payload);
+
+                    this.setCloudStatus('Buluta kaydedildi');
+                    return true;
+                } catch (error) {
+                    console.error('Firestore kayıt hatası:', error);
+                    this.setCloudStatus('Buluta kaydedilemedi');
+                    alert(
+                        'Değişiklik Firebase’e kaydedilemedi. Firestore güvenlik kurallarını kontrol edin.\n\n' +
+                        (error.message || error.code || 'Bilinmeyen hata')
+                    );
+                    throw error;
+                } finally {
+                    this.savingCloud = false;
+                }
+            },
 
             /**
              * Storage Management
@@ -981,6 +1019,11 @@
              * Daily Calculation Logic (Strict Implementation of Requirements)
              */
             calculateDay(dateStr) {
+                const leave = this.normalizeLeave(this.db.leaves[dateStr]);
+                if (leave?.type) {
+                    return { worked: 0, deficit: 0, overtime: 0, logsCount: 0 };
+                }
+
                 const logs = this.db.logs[dateStr] || [];
                 const dateObj = new Date(dateStr);
                 const isOffDay = this.isWeekend(dateObj) || this.isHoliday(dateStr);
@@ -1107,7 +1150,16 @@
                     const leave = this.normalizeLeave(this.db.leaves[dateStr]);
                     const leaveType = leave?.type;
 
-                    if (calc.logsCount > 0) {
+                    if (leaveType) {
+                        const leaveLabels = { ANNUAL: "Yıllık İzin", EXCUSED: "Mazeret", SICK: "Rapor", UNPAID: "Ücretsiz" };
+                        const leaveClasses = { ANNUAL: "bg-annual", EXCUSED: "bg-excused", SICK: "bg-sick", UNPAID: "bg-unpaid" };
+                        const durationText = leave.duration === 0.5 ? ' ½ Gün' : '';
+                        const noteIcon = leave.description ? ' <i class="fa-solid fa-note-sticky"></i>' : '';
+                        const tooltip = leave.description
+                            ? `${leaveLabels[leaveType]}${durationText} — ${leave.description}`
+                            : `${leaveLabels[leaveType]}${durationText}`;
+                        statusContainer.innerHTML += `<div class="status-badge ${leaveClasses[leaveType]}" title="${this.escapeHtml(tooltip)}">${leaveLabels[leaveType]}${durationText}${noteIcon}</div>`;
+                    } else if (calc.logsCount > 0) {
                         if (calc.overtime > 0) {
                             statusContainer.innerHTML += `<div class="status-badge bg-overtime">+${this.minutesToHM(calc.overtime)} FM</div>`;
                         }
@@ -1117,15 +1169,6 @@
                         if (calc.overtime === 0 && calc.deficit === 0) {
                             statusContainer.innerHTML += `<div class="status-badge bg-normal">Normal</div>`;
                         }
-                    } else if (leaveType) {
-                        const leaveLabels = { ANNUAL: "Yıllık İzin", EXCUSED: "Mazeret", SICK: "Rapor", UNPAID: "Ücretsiz" };
-                        const leaveClasses = { ANNUAL: "bg-annual", EXCUSED: "bg-excused", SICK: "bg-sick", UNPAID: "bg-unpaid" };
-                        const durationText = leave.duration === 0.5 ? ' ½ Gün' : '';
-                        const noteIcon = leave.description ? ' <i class="fa-solid fa-note-sticky"></i>' : '';
-                        const tooltip = leave.description
-                            ? `${leaveLabels[leaveType]}${durationText} — ${leave.description}`
-                            : `${leaveLabels[leaveType]}${durationText}`;
-                        statusContainer.innerHTML += `<div class="status-badge ${leaveClasses[leaveType]}" title="${this.escapeHtml(tooltip)}">${leaveLabels[leaveType]}${durationText}${noteIcon}</div>`;
                     } else if (holidayName) {
                         statusContainer.innerHTML += `<div class="status-badge bg-holiday" title="${holidayName}">${holidayName}</div>`;
                     } else if (isWknd) {
@@ -1250,6 +1293,19 @@
                 });
                 return logs;
             },
+            createStateBackup() {
+                return {
+                    settings: JSON.parse(JSON.stringify(this.settings)),
+                    db: JSON.parse(JSON.stringify(this.db))
+                };
+            },
+
+            restoreStateBackup(backup) {
+                this.settings = backup.settings;
+                this.db = backup.db;
+                this.refreshSettingsInputs();
+                this.renderAll();
+            },
 
             async saveWorkDay() {
                 const logs = this.collectTimeRows();
@@ -1258,14 +1314,19 @@
                     return;
                 }
 
+                const backup = this.createStateBackup();
                 const oldLeave = this.db.leaves[this.selectedDateStr];
                 this.applyAnnualLeaveChange(oldLeave, null);
                 delete this.db.leaves[this.selectedDateStr];
                 this.db.logs[this.selectedDateStr] = logs;
-
-                await this.saveToLocalStorage();
-                this.closeModal();
                 this.renderAll();
+
+                try {
+                    await this.saveToLocalStorage();
+                    this.closeModal();
+                } catch (error) {
+                    this.restoreStateBackup(backup);
+                }
             },
 
             async saveLeaveDay() {
@@ -1285,16 +1346,21 @@
                         .value.trim()
                 };
 
+                const backup = this.createStateBackup();
                 const oldLeave = this.db.leaves[this.selectedDateStr];
                 this.applyAnnualLeaveChange(oldLeave, newLeave);
 
                 // İzin kaydı çalışma kaydının yerine geçer.
                 delete this.db.logs[this.selectedDateStr];
                 this.db.leaves[this.selectedDateStr] = newLeave;
-
-                await this.saveToLocalStorage();
-                this.closeModal();
                 this.renderAll();
+
+                try {
+                    await this.saveToLocalStorage();
+                    this.closeModal();
+                } catch (error) {
+                    this.restoreStateBackup(backup);
+                }
             },
 
             async clearDayRecords() {
@@ -1312,15 +1378,20 @@
                 );
                 if (!confirmed) return;
 
+                const backup = this.createStateBackup();
                 const oldLeave = this.db.leaves[this.selectedDateStr];
                 this.applyAnnualLeaveChange(oldLeave, null);
 
                 delete this.db.logs[this.selectedDateStr];
                 delete this.db.leaves[this.selectedDateStr];
-
-                await this.saveToLocalStorage();
-                this.closeModal();
                 this.renderAll();
+
+                try {
+                    await this.saveToLocalStorage();
+                    this.closeModal();
+                } catch (error) {
+                    this.restoreStateBackup(backup);
+                }
             },
 
             /**
@@ -1355,15 +1426,20 @@
             /**
              * Settings Controllers
              */
-            saveSettings() {
+            async saveSettings() {
                 this.settings.workStart = document.getElementById('setting-start').value;
                 this.settings.workEnd = document.getElementById('setting-end').value;
                 this.settings.annualLeaveQuota = Math.max(0, parseFloat(document.getElementById('setting-annual-leave').value) || 0);
                 this.settings.offsetEnabled = document.getElementById('setting-offset').checked;
 
-                this.saveToLocalStorage();
-                alert('Ayarlar kaydedildi.');
+                const backup = this.createStateBackup();
                 this.renderAll();
+                try {
+                    await this.saveToLocalStorage();
+                    alert('Ayarlar kaydedildi.');
+                } catch (error) {
+                    this.restoreStateBackup(backup);
+                }
             },
 
             async resetCurrentAccountData() {

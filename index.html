@@ -414,6 +414,45 @@
         .user-info{max-width:210px;text-align:right;font-size:.78rem;color:var(--text-secondary);}
         .cloud-status{display:block;margin-top:2px;font-size:.7rem;}
         .leave-modal-box{margin-top:18px;padding-top:18px;border-top:1px solid var(--border-color);}
+
+        .sync-banner {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 16px 18px;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+        }
+        .sync-banner.hidden { display: none; }
+        .sync-banner-text {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            min-width: 0;
+        }
+        .sync-banner-text > i {
+            color: var(--accent-color);
+            font-size: 1.35rem;
+            margin-top: 2px;
+        }
+        .sync-banner h3 {
+            font-size: .95rem;
+            margin-bottom: 4px;
+        }
+        .sync-banner p {
+            color: var(--text-secondary);
+            font-size: .8rem;
+            line-height: 1.45;
+        }
+        .auth-error {
+            color: var(--color-sick);
+            font-size: .75rem;
+            margin-top: 6px;
+        }
+        .login-label { display: inline; }
         @media (max-width:600px){
             .main-content{padding:10px}.calendar-container{padding:10px}.calendar-grid{gap:4px}
             .calendar-day{min-height:72px;padding:5px;border-radius:6px}.calendar-day-head{font-size:.72rem;padding:6px 0}
@@ -424,12 +463,22 @@
             .user-info{display:block;max-width:135px;font-size:.65rem;line-height:1.2}
             .cloud-status{font-size:.6rem}
             .user-area .btn{padding:8px 10px}
+
+            .sync-banner {
+                align-items: stretch;
+                flex-direction: column;
+                padding: 13px;
+            }
+            .sync-banner .btn {
+                width: 100%;
+                justify-content: center;
+            }
+            .login-label { display: none; }
         }
 
     </style>
 </head>
 <body data-theme="dark">
-    <div class="auth-screen" id="auth-screen"><div class="auth-card"><i class="fa-solid fa-business-time"></i><h2>Puantaj Pro</h2><p>Puantaj kayıtlarını cihazlarınız arasında senkronize etmek için Google hesabınızla giriş yapın.</p><button class="btn" style="width:100%;justify-content:center;" onclick="App.loginWithGoogle()"><i class="fa-brands fa-google" style="font-size:1rem;margin:0;"></i>Google ile giriş yap</button><div id="auth-error" style="color:var(--color-sick);margin-top:14px;font-size:.8rem;"></div></div></div>
 
     <!-- SIDEBAR NAVIGATION -->
     <nav class="sidebar">
@@ -454,7 +503,7 @@
                 <a><i class="fa-solid fa-sliders"></i><span>Ayarlar</span></a>
             </li>
         </ul>
-        <div class="app-version" id="app-version-label">v1.2.3</div>
+        <div class="app-version" id="app-version-label">v1.3.0</div>
     </nav>
 
     <!-- MAIN CONTENT AREA -->
@@ -467,14 +516,38 @@
                 <p style="color: var(--text-secondary); font-size:0.9rem;">Çalışma, mesai ve izin özeti</p>
             </div>
             <div class="user-area">
-                <div class="user-info"><span id="user-name">Oturum bekleniyor</span><span class="cloud-status" id="cloud-status">Bulut bağlantısı hazırlanıyor…</span></div>
+                <div class="user-info">
+                    <span id="user-name">Yerel kullanım</span>
+                    <span class="cloud-status" id="cloud-status">Veriler yalnızca bu cihazda</span>
+                </div>
+                <button class="btn btn-secondary" id="login-btn" onclick="App.loginWithGoogle()" title="Google ile giriş yap">
+                    <i class="fa-brands fa-google"></i>
+                    <span class="login-label">Giriş yap</span>
+                </button>
                 <button class="btn btn-secondary" id="theme-btn" onclick="App.toggleTheme()" title="Karanlık görünüm"><i class="fa-solid fa-moon" id="theme-icon"></i></button>
-                <button class="btn btn-secondary" id="logout-btn" onclick="App.logout()" title="Çıkış" style="display:none;"><i class="fa-solid fa-right-from-bracket"></i></button>
+                <button class="btn btn-secondary" id="logout-btn" onclick="App.logout()" title="Google hesabından çıkış" style="display:none;"><i class="fa-solid fa-right-from-bracket"></i></button>
             </div>
         </header>
 
         <!-- 1. DASHBOARD TAB -->
         <section id="view-dashboard" class="view-section active">
+            <div class="sync-banner" id="sync-banner">
+                <div class="sync-banner-text">
+                    <i class="fa-solid fa-cloud-arrow-up"></i>
+                    <div>
+                        <h3>Çevrimiçi yedekleme kapalı</h3>
+                        <p>
+                            Uygulamayı giriş yapmadan kullanabilirsiniz. Veriler şu anda yalnızca bu cihazın
+                            tarayıcısında saklanır. Verilerinizi yedeklemek ve başka cihazlarda kullanmak için
+                            Google hesabınızla giriş yapın.
+                        </p>
+                        <div class="auth-error" id="auth-error"></div>
+                    </div>
+                </div>
+                <button class="btn" onclick="App.loginWithGoogle()">
+                    <i class="fa-brands fa-google"></i> Google ile giriş yap
+                </button>
+            </div>
             <div class="dashboard-grid">
                 <div class="stat-card">
                     <div class="title">Bu Ay Çalışma</div>
@@ -620,7 +693,7 @@
                     <button class="btn btn-secondary" onclick="document.getElementById('import-file').click()"><i class="fa-solid fa-upload"></i> JSON İçe Aktar</button>
                     <input type="file" id="import-file" style="display:none" onchange="App.importData(event)">
                     <button class="btn btn-secondary" onclick="App.exportCSV()"><i class="fa-solid fa-file-csv"></i> CSV (Excel) Aktar</button>
-                    <button class="btn btn-danger" onclick="App.resetCurrentAccountData()"><i class="fa-solid fa-rotate-left"></i> Bu Hesabın Verilerini Sıfırla</button>
+                    <button class="btn btn-danger" onclick="App.resetCurrentData()"><i class="fa-solid fa-rotate-left"></i> Mevcut Verileri Sıfırla</button>
                 </div>
             </div>
         </section>
@@ -707,8 +780,8 @@
         };
 
         const App = {
-            version: "1.2.3",
-            currentUser: null, auth: null, firestore: null, cloudUnsubscribe: null, applyingCloudData: false, savingCloud: false,
+            version: "1.3.0",
+            currentUser: null, auth: null, firestore: null, cloudUnsubscribe: null, applyingCloudData: false, savingCloud: false, pendingGuestBackup: null,
             currentDate: new Date(),
             selectedDateStr: null,
             
@@ -743,36 +816,113 @@
              */
             init() {
                 document.getElementById('app-version-label').innerText = `v${this.version}`;
-                this.resetInMemoryState();
+                this.currentUser = null;
+                this.loadGuestLocalStorage();
+                this.updateAuthUI(null);
                 this.initializeFirebase();
             },
+
             initializeFirebase() {
                 try {
-                    firebase.initializeApp(firebaseConfig); this.auth=firebase.auth(); this.firestore=firebase.firestore();
-                    this.auth.onAuthStateChanged(user=>{
-                        this.currentUser=user||null;
-                        if(user){
-                            document.getElementById('auth-screen').classList.add('hidden');
-                            document.getElementById('logout-btn').style.display='inline-flex';
-                            document.getElementById('user-name').innerText=user.displayName||user.email||'Google kullanıcısı';
+                    firebase.initializeApp(firebaseConfig);
+                    this.auth = firebase.auth();
+                    this.firestore = firebase.firestore();
+
+                    this.auth.onAuthStateChanged(user => {
+                        if (this.cloudUnsubscribe) {
+                            this.cloudUnsubscribe();
+                            this.cloudUnsubscribe = null;
+                        }
+
+                        this.currentUser = user || null;
+
+                        if (user) {
                             this.loadUserLocalStorage(user.uid);
+                            this.updateAuthUI(user);
                             this.setCloudStatus('Senkronizasyon başlatılıyor…');
                             this.startCloudListener();
                         } else {
-                            if(this.cloudUnsubscribe){this.cloudUnsubscribe();this.cloudUnsubscribe=null;}
                             this.currentUser = null;
-                            this.resetInMemoryState();
-                            document.getElementById('auth-screen').classList.remove('hidden');
-                            document.getElementById('logout-btn').style.display='none';
-                            document.getElementById('user-name').innerText='Oturum kapalı';
-                            this.setCloudStatus('Bulut bağlantısı yok');
+                            this.loadGuestLocalStorage();
+                            this.updateAuthUI(null);
                         }
                     });
-                } catch(error){console.error(error);document.getElementById('auth-error').innerText='Firebase bağlantısı başlatılamadı: '+error.message;this.setCloudStatus('Bağlantı hatası');}
+                } catch (error) {
+                    console.error('Firebase başlatma hatası:', error);
+                    const errorEl = document.getElementById('auth-error');
+                    if (errorEl) {
+                        errorEl.innerText =
+                            'Bulut bağlantısı başlatılamadı. Yerel kullanım devam ediyor.';
+                    }
+                    this.currentUser = null;
+                    this.updateAuthUI(null);
+                    this.setCloudStatus('Yalnızca bu cihazda kayıtlı');
+                }
             },
-            async loginWithGoogle(){document.getElementById('auth-error').innerText='';try{const provider=new firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});await this.auth.signInWithPopup(provider);}catch(error){document.getElementById('auth-error').innerText=error.code==='auth/unauthorized-domain'?'Bu alan adı Firebase Authentication içinde yetkilendirilmemiş.':'Google ile giriş yapılamadı: '+error.message;}},
-            async logout(){if(this.auth) await this.auth.signOut();},
-            setCloudStatus(message){const el=document.getElementById('cloud-status');if(el)el.innerText=message;},
+
+            updateAuthUI(user) {
+                const loginButton = document.getElementById('login-btn');
+                const logoutButton = document.getElementById('logout-btn');
+                const syncBanner = document.getElementById('sync-banner');
+                const userName = document.getElementById('user-name');
+
+                if (user) {
+                    if (loginButton) loginButton.style.display = 'none';
+                    if (logoutButton) logoutButton.style.display = 'inline-flex';
+                    if (syncBanner) syncBanner.classList.add('hidden');
+                    if (userName) {
+                        userName.innerText =
+                            user.displayName || user.email || 'Google kullanıcısı';
+                    }
+                } else {
+                    if (loginButton) loginButton.style.display = 'inline-flex';
+                    if (logoutButton) logoutButton.style.display = 'none';
+                    if (syncBanner) syncBanner.classList.remove('hidden');
+                    if (userName) userName.innerText = 'Yerel kullanım';
+                    this.setCloudStatus('Veriler yalnızca bu cihazda');
+                }
+            },
+
+            async loginWithGoogle() {
+                const errorEl = document.getElementById('auth-error');
+                if (errorEl) errorEl.innerText = '';
+
+                if (!this.auth) {
+                    if (errorEl) {
+                        errorEl.innerText =
+                            'Google bağlantısı hazır değil. Uygulamayı yerel olarak kullanmaya devam edebilirsiniz.';
+                    }
+                    return;
+                }
+
+                this.pendingGuestBackup = this.currentUser
+                    ? null
+                    : this.createStateBackup();
+
+                try {
+                    const provider = new firebase.auth.GoogleAuthProvider();
+                    provider.setCustomParameters({ prompt: 'select_account' });
+                    await this.auth.signInWithPopup(provider);
+                } catch (error) {
+                    this.pendingGuestBackup = null;
+                    if (errorEl) {
+                        errorEl.innerText =
+                            error.code === 'auth/unauthorized-domain'
+                                ? 'Bu alan adı Firebase Authentication içinde yetkilendirilmemiş.'
+                                : 'Google ile giriş yapılamadı: ' + error.message;
+                    }
+                }
+            },
+
+            async logout() {
+                if (!this.auth) return;
+                await this.auth.signOut();
+            },
+
+            setCloudStatus(message) {
+                const el = document.getElementById('cloud-status');
+                if (el) el.innerText = message;
+            },
             refreshSettingsInputs(){document.getElementById('setting-start').value=this.settings.workStart;document.getElementById('setting-end').value=this.settings.workEnd;document.getElementById('setting-annual-leave').value=this.settings.annualLeaveQuota;document.getElementById('setting-offset').checked=this.settings.offsetEnabled;},
             normalizeLeave(leave) {
                 if (!leave) return null;
@@ -834,6 +984,20 @@
                     db: `puantaj_db_${uid}`
                 };
             },
+
+            getGuestStorageKeys() {
+                return {
+                    settings: 'puantaj_settings_guest',
+                    db: 'puantaj_db_guest'
+                };
+            },
+
+            getActiveStorageKeys() {
+                return this.currentUser
+                    ? this.getUserStorageKeys(this.currentUser.uid)
+                    : this.getGuestStorageKeys();
+            },
+
             resetInMemoryState() {
                 this.settings = this.getDefaultSettings();
                 this.db = this.getEmptyDb();
@@ -841,27 +1005,66 @@
                 this.applyTheme(this.settings.theme);
                 this.renderAll();
             },
-            loadUserLocalStorage(uid) {
-                this.resetInMemoryState();
-                if (!uid) return;
 
-                const keys = this.getUserStorageKeys(uid);
+            loadLocalStorage(keys, warningText) {
+                this.resetInMemoryState();
+
                 try {
                     const savedSettings = localStorage.getItem(keys.settings);
                     const savedDb = localStorage.getItem(keys.db);
+
                     if (savedSettings) {
-                        this.settings = Object.assign(this.settings, JSON.parse(savedSettings));
+                        this.settings = Object.assign(
+                            this.settings,
+                            JSON.parse(savedSettings)
+                        );
                     }
                     if (savedDb) {
                         this.db = JSON.parse(savedDb);
                     }
                     this.migrateLeaveRecords();
                 } catch (error) {
-                    console.warn('Kullanıcıya ait yerel kayıt okunamadı:', error);
+                    console.warn(warningText, error);
                 }
+
                 this.refreshSettingsInputs();
                 this.applyTheme(this.settings.theme);
                 this.renderAll();
+            },
+
+            loadGuestLocalStorage() {
+                this.loadLocalStorage(
+                    this.getGuestStorageKeys(),
+                    'Yerel misafir verileri okunamadı:'
+                );
+            },
+
+            loadUserLocalStorage(uid) {
+                if (!uid) return;
+                this.loadLocalStorage(
+                    this.getUserStorageKeys(uid),
+                    'Kullanıcıya ait yerel kayıt okunamadı:'
+                );
+            },
+
+            hasMeaningfulData(state) {
+                if (!state) return false;
+
+                const logs = state.db?.logs || {};
+                const leaves = state.db?.leaves || {};
+                const defaults = this.getDefaultSettings();
+                const settings = state.settings || {};
+
+                return (
+                    Object.keys(logs).length > 0 ||
+                    Object.keys(leaves).length > 0 ||
+                    settings.workStart !== defaults.workStart ||
+                    settings.workEnd !== defaults.workEnd ||
+                    Number(settings.annualLeaveQuota) !==
+                        Number(defaults.annualLeaveQuota) ||
+                    Boolean(settings.offsetEnabled) !==
+                        Boolean(defaults.offsetEnabled)
+                );
             },
             startCloudListener(){
                 if(!this.currentUser||!this.firestore)return;if(this.cloudUnsubscribe)this.cloudUnsubscribe();const ref=this.firestore.collection('users').doc(this.currentUser.uid);let first=true;
@@ -878,11 +1081,39 @@
                         this.refreshSettingsInputs();
                         this.renderAll();
                         this.applyingCloudData=false;
+                        this.pendingGuestBackup = null;
                         this.setCloudStatus('Bulutla senkronize');
                     } else if(first) {
-                        // Yeni kullanıcı her zaman boş ve bağımsız veriyle başlar.
-                        this.resetInMemoryState();
-                        await this.saveToCloud();
+                        const accountLocalBackup = this.createStateBackup();
+                        const guestBackup = this.pendingGuestBackup;
+                        let stateToUse = accountLocalBackup;
+
+                        if (
+                            guestBackup &&
+                            this.hasMeaningfulData(guestBackup)
+                        ) {
+                            const transferGuestData = confirm(
+                                'Bu cihazda Google hesabına giriş yapmadan oluşturduğunuz puantaj verileri bu hesaba aktarılsın mı?'
+                            );
+
+                            if (transferGuestData) {
+                                stateToUse = guestBackup;
+                            }
+                        }
+
+                        this.settings = JSON.parse(
+                            JSON.stringify(stateToUse.settings)
+                        );
+                        this.db = JSON.parse(
+                            JSON.stringify(stateToUse.db)
+                        );
+                        this.migrateLeaveRecords();
+                        this.refreshSettingsInputs();
+                        this.applyTheme(this.settings.theme);
+                        this.renderAll();
+
+                        await this.saveToLocalStorage();
+                        this.pendingGuestBackup = null;
                     }
                     first=false;
                 },error=>{console.error(error);this.setCloudStatus('Senkronizasyon hatası');});
@@ -927,16 +1158,34 @@
              * Storage Management
              */
             loadFromLocalStorage() {
-                if (this.currentUser) this.loadUserLocalStorage(this.currentUser.uid);
+                if (this.currentUser) {
+                    this.loadUserLocalStorage(this.currentUser.uid);
+                } else {
+                    this.loadGuestLocalStorage();
+                }
             },
 
             saveToLocalStorage(syncCloud = true) {
-                if (this.currentUser) {
-                    const keys = this.getUserStorageKeys(this.currentUser.uid);
-                    localStorage.setItem(keys.settings, JSON.stringify(this.settings));
-                    localStorage.setItem(keys.db, JSON.stringify(this.db));
+                const keys = this.getActiveStorageKeys();
+
+                localStorage.setItem(
+                    keys.settings,
+                    JSON.stringify(this.settings)
+                );
+                localStorage.setItem(
+                    keys.db,
+                    JSON.stringify(this.db)
+                );
+
+                if (syncCloud && this.currentUser) {
+                    return this.saveToCloud();
                 }
-                return syncCloud ? this.saveToCloud() : Promise.resolve();
+
+                if (!this.currentUser) {
+                    this.setCloudStatus('Bu cihazda kaydedildi');
+                }
+
+                return Promise.resolve(true);
             },
 
             /**
@@ -1442,31 +1691,35 @@
                 }
             },
 
-            async resetCurrentAccountData() {
-                if (!this.currentUser || !this.firestore) return;
-
-                const confirmed = confirm(
-                    'Bu Google hesabına ait tüm puantaj, izin ve ayar verileri silinecek. Bu işlem geri alınamaz. Devam edilsin mi?'
+            async resetCurrentData() {
+                const isCloudUser = Boolean(
+                    this.currentUser && this.firestore
                 );
-                if (!confirmed) return;
 
-                this.resetInMemoryState();
-                const keys = this.getUserStorageKeys(this.currentUser.uid);
+                const message = isCloudUser
+                    ? 'Bu Google hesabına ait tüm puantaj, izin ve ayar verileri silinecek. Bu işlem geri alınamaz. Devam edilsin mi?'
+                    : 'Bu cihazın tarayıcısında kayıtlı tüm puantaj, izin ve ayar verileri silinecek. Bu işlem geri alınamaz. Devam edilsin mi?';
+
+                if (!confirm(message)) return;
+
+                const keys = this.getActiveStorageKeys();
                 localStorage.removeItem(keys.settings);
                 localStorage.removeItem(keys.db);
+                this.resetInMemoryState();
 
                 try {
-                    await this.firestore.collection('users').doc(this.currentUser.uid).set({
-                        settings: this.settings,
-                        db: this.db,
-                        version: this.version,
-                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                    });
-                    this.saveToLocalStorage(false);
-                    this.setCloudStatus('Hesap verileri sıfırlandı');
-                    alert('Bu hesaba ait veriler sıfırlandı.');
+                    if (isCloudUser) {
+                        await this.saveToCloud();
+                        this.saveToLocalStorage(false);
+                        this.setCloudStatus('Hesap verileri sıfırlandı');
+                        alert('Bu hesaba ait veriler sıfırlandı.');
+                    } else {
+                        await this.saveToLocalStorage(false);
+                        this.setCloudStatus('Yerel veriler sıfırlandı');
+                        alert('Bu cihazdaki yerel veriler sıfırlandı.');
+                    }
                 } catch (error) {
-                    console.error('Hesap sıfırlama hatası:', error);
+                    console.error('Veri sıfırlama hatası:', error);
                     alert('Veriler sıfırlanırken hata oluştu.');
                 }
             },
